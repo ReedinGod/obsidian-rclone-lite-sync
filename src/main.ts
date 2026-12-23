@@ -233,7 +233,6 @@ export default class RCloneLiteSyncPlugin extends Plugin {
             ? ` · 被过滤示例：${d.sampleFilteredPaths.join(" | ")}`
             : "";
         this.lastSyncDiagText = `远端共 ${d.remoteTotalFiles} · 匹配 ${d.remoteMatched} · 解密跳过 ${d.remoteDecryptFailed} · 过滤跳过 ${d.remoteFilteredOut} · 本地 ${d.localCount}${sampleSuffix}`;
-        console.log("[rclone-lite-sync] sync diagnostics:", this.lastSyncDiagText);
 
         if (isManual) {
           new Notice(`RClone Lite Sync: 所有文件已是最新，无需同步（${this.lastSyncDiagText}）`, 10000);

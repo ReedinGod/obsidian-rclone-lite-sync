@@ -266,7 +266,6 @@ export class RCloneLiteSettingTab extends PluginSettingTab {
       .addButton((btn) =>
         btn
           .setButtonText("清空本地快照")
-          .setDestructive()
           .onClick(async () => {
             await this.plugin.clearSnapshot();
             this.display();
