@@ -42,6 +42,7 @@ export interface PluginSettings {
   startupDelaySeconds: number;
   autoSyncIntervalMinutes: AutoSyncIntervalMinutes;
   dryRunOnManualSync: boolean;
+  maxConcurrency: number;
 }
 
 export interface SnapshotEntry {
@@ -170,6 +171,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   startupDelaySeconds: 4,
   autoSyncIntervalMinutes: 0,
   dryRunOnManualSync: true,
+  maxConcurrency: 5,
 };
 
 export function normalizePath(p: string): string {

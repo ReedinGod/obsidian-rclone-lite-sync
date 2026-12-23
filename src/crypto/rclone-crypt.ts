@@ -153,21 +153,24 @@ function xorBlocks(a: Uint8Array, b: Uint8Array): Uint8Array {
   return out;
 }
 
-function aesBlockEncrypt(key: Uint8Array, block: Uint8Array): Uint8Array {
-  const cipher = ecb(key, { disablePadding: true });
-  return cipher.encrypt(block);
+interface DerivedCryptMaterial {
+  dataKey: Uint8Array;
+  nameKey: Uint8Array;
+  nameTweak: Uint8Array;
+  nameKeySum: number;
+  l0: Uint8Array;
 }
 
-function aesBlockDecrypt(key: Uint8Array, block: Uint8Array): Uint8Array {
-  const cipher = ecb(key, { disablePadding: true });
-  return cipher.decrypt(block);
-}
+const DERIVED_KEY_CACHE = new Map<string, Promise<DerivedCryptMaterial>>();
 
 /**
  * EME (ECB-Mix-ECB) wide-block cipher mode compatible with github.com/rfjakob/eme / rclone.
+ * Uses batched ECB calls (3 cipher instances per segment instead of 2m+1) to respect
+ * @noble/ciphers single-use cipher guards while minimizing AES key-schedule overhead.
  */
 function emeTransform(
-  key: Uint8Array,
+  nameKey: Uint8Array,
+  l0: Uint8Array,
   tweak: Uint8Array,
   input: Uint8Array,
   encrypt: boolean
@@ -183,56 +186,72 @@ function emeTransform(
     throw new Error(`EME supports at most ${EME_MAX_BLOCKS} blocks (2048 bytes)`);
   }
 
-  // Build LTable: LTable[0] = 2 * AES_Enc(0^16), LTable[i] = 2 * LTable[i-1]
-  const zeroBlock = new Uint8Array(AES_BLOCK_SIZE);
-  const LTable: Uint8Array[] = [];
-  let Li = multBy2(aesBlockEncrypt(key, zeroBlock));
-  LTable.push(Li);
+  // Build LTable using cached LTable[0] = 2 * AES_Enc(0^16)
+  const LTable: Uint8Array[] = [l0];
+  let Li = l0;
   for (let i = 1; i < m; i++) {
     Li = multBy2(Li);
     LTable.push(Li);
   }
 
-  const aesOp = encrypt ? aesBlockEncrypt : aesBlockDecrypt;
-
-  // Step 1: PPP[j] = AES(P[j] XOR L[j])
-  const PPP: Uint8Array[] = [];
+  // Step 1: PPP = AES(P XOR L) in a single batched ECB pass
+  const ppBuf = new Uint8Array(input.length);
   for (let j = 0; j < m; j++) {
-    const Pj = input.subarray(j * AES_BLOCK_SIZE, (j + 1) * AES_BLOCK_SIZE);
-    PPP.push(aesOp(key, xorBlocks(Pj, LTable[j])));
+    const off = j * AES_BLOCK_SIZE;
+    const Lj = LTable[j];
+    for (let k = 0; k < AES_BLOCK_SIZE; k++) {
+      ppBuf[off + k] = input[off + k] ^ Lj[k];
+    }
   }
+  const c1 = ecb(nameKey, { disablePadding: true });
+  const pppBuf = encrypt ? c1.encrypt(ppBuf) : c1.decrypt(ppBuf);
 
   // Step 2: MP = (XOR_{j=0..m-1} PPP[j]) XOR T
-  let MP = xorBlocks(PPP[0], tweak);
-  for (let j = 1; j < m; j++) {
-    MP = xorBlocks(MP, PPP[j]);
+  const MP = new Uint8Array(tweak);
+  for (let j = 0; j < m; j++) {
+    const off = j * AES_BLOCK_SIZE;
+    for (let k = 0; k < AES_BLOCK_SIZE; k++) {
+      MP[k] ^= pppBuf[off + k];
+    }
   }
 
   // Step 3: MC = AES(MP)
-  const MC = aesOp(key, MP);
+  const c2 = ecb(nameKey, { disablePadding: true });
+  const MC = encrypt ? c2.encrypt(MP) : c2.decrypt(MP);
 
   // Step 4: M = MP XOR MC
   let M = xorBlocks(MP, MC);
 
   // Step 5: CCC[j] = PPP[j] XOR (2^j * M) for j = 1..m-1
-  const CCC: Uint8Array[] = new Array<Uint8Array>(m);
+  const cccBuf = new Uint8Array(input.length);
   for (let j = 1; j < m; j++) {
     M = multBy2(M);
-    CCC[j] = xorBlocks(PPP[j], M);
+    const off = j * AES_BLOCK_SIZE;
+    for (let k = 0; k < AES_BLOCK_SIZE; k++) {
+      cccBuf[off + k] = pppBuf[off + k] ^ M[k];
+    }
   }
 
   // Step 6: CCC[0] = (XOR_{j=1..m-1} CCC[j]) XOR MC XOR T
-  let CCC0 = xorBlocks(MC, tweak);
+  const CCC0 = xorBlocks(MC, tweak);
   for (let j = 1; j < m; j++) {
-    CCC0 = xorBlocks(CCC0, CCC[j]);
+    const off = j * AES_BLOCK_SIZE;
+    for (let k = 0; k < AES_BLOCK_SIZE; k++) {
+      CCC0[k] ^= cccBuf[off + k];
+    }
   }
-  CCC[0] = CCC0;
+  cccBuf.set(CCC0, 0);
 
-  // Step 7: C[j] = AES(CCC[j]) XOR L[j]
+  // Step 7: C = AES(CCC) XOR L in a single batched ECB pass
+  const c3 = ecb(nameKey, { disablePadding: true });
+  const ccBuf = encrypt ? c3.encrypt(cccBuf) : c3.decrypt(cccBuf);
   const output = new Uint8Array(input.length);
   for (let j = 0; j < m; j++) {
-    const blockOut = xorBlocks(aesOp(key, CCC[j]), LTable[j]);
-    output.set(blockOut, j * AES_BLOCK_SIZE);
+    const off = j * AES_BLOCK_SIZE;
+    const Lj = LTable[j];
+    for (let k = 0; k < AES_BLOCK_SIZE; k++) {
+      output[off + k] = ccBuf[off + k] ^ Lj[k];
+    }
   }
   return output;
 }
@@ -277,6 +296,7 @@ export class RCloneCrypt {
   private dataKey: Uint8Array | null = null;
   private nameKey: Uint8Array | null = null;
   private nameTweak: Uint8Array | null = null;
+  private l0: Uint8Array | null = null;
   private nameKeySum = 0;
 
   private initPromise: Promise<void> | null = null;
@@ -288,7 +308,7 @@ export class RCloneCrypt {
   }
 
   public async init(): Promise<void> {
-    if (this.dataKey && this.nameKey && this.nameTweak) {
+    if (this.dataKey && this.nameKey && this.nameTweak && this.l0) {
       return;
     }
     if (!this.password) {
@@ -301,23 +321,40 @@ export class RCloneCrypt {
   }
 
   private async deriveKeys(): Promise<void> {
-    const passBytes = textEncoder.encode(this.password);
-    const saltBytes = this.password2
-      ? textEncoder.encode(this.password2)
-      : DEFAULT_SALT;
+    const cacheKey = `${this.password}\u0000${this.password2}`;
+    let cachedPromise = DERIVED_KEY_CACHE.get(cacheKey);
+    if (!cachedPromise) {
+      cachedPromise = (async (): Promise<DerivedCryptMaterial> => {
+        const passBytes = textEncoder.encode(this.password);
+        const saltBytes = this.password2
+          ? textEncoder.encode(this.password2)
+          : DEFAULT_SALT;
 
-    // Official RClone Crypt scrypt parameters: N=16384, r=8, p=1, dkLen=80
-    const derived = await scrypt(passBytes, saltBytes, 16384, 8, 1, 80);
+        // Official RClone Crypt scrypt parameters: N=16384, r=8, p=1, dkLen=80
+        const derived = await scrypt(passBytes, saltBytes, 16384, 8, 1, 80);
 
-    this.dataKey = derived.slice(0, 32);
-    this.nameKey = derived.slice(32, 64);
-    this.nameTweak = derived.slice(64, 80);
+        const dataKey = derived.slice(0, 32);
+        const nameKey = derived.slice(32, 64);
+        const nameTweak = derived.slice(64, 80);
+        const l0Cipher = ecb(nameKey, { disablePadding: true });
+        const l0 = multBy2(l0Cipher.encrypt(new Uint8Array(AES_BLOCK_SIZE)));
 
-    let sum = 0;
-    for (let i = 0; i < this.nameKey.length; i++) {
-      sum += this.nameKey[i];
+        let nameKeySum = 0;
+        for (let i = 0; i < nameKey.length; i++) {
+          nameKeySum += nameKey[i];
+        }
+
+        return { dataKey, nameKey, nameTweak, nameKeySum, l0 };
+      })();
+      DERIVED_KEY_CACHE.set(cacheKey, cachedPromise);
     }
-    this.nameKeySum = sum;
+
+    const material = await cachedPromise;
+    this.dataKey = material.dataKey;
+    this.nameKey = material.nameKey;
+    this.nameTweak = material.nameTweak;
+    this.nameKeySum = material.nameKeySum;
+    this.l0 = material.l0;
   }
 
   /**
@@ -427,7 +464,7 @@ export class RCloneCrypt {
     // standard: PKCS#7 pad -> AES-256-EME -> base32hex (lowercase, unpadded)
     const raw = textEncoder.encode(segment);
     const padded = pkcs7Pad(raw, AES_BLOCK_SIZE);
-    const encrypted = emeTransform(this.nameKey!, this.nameTweak!, padded, true);
+    const encrypted = emeTransform(this.nameKey!, this.l0!, this.nameTweak!, padded, true);
     return base32hexEncode(encrypted);
   }
 
@@ -446,7 +483,7 @@ export class RCloneCrypt {
     if (encrypted.length === 0 || encrypted.length % AES_BLOCK_SIZE !== 0) {
       throw new Error(`Encrypted filename segment has invalid length: "${segment}"`);
     }
-    const padded = emeTransform(this.nameKey!, this.nameTweak!, encrypted, false);
+    const padded = emeTransform(this.nameKey!, this.l0!, this.nameTweak!, encrypted, false);
     const raw = pkcs7Unpad(padded, AES_BLOCK_SIZE);
     return textDecoder.decode(raw);
   }

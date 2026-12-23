@@ -193,4 +193,33 @@ export class PathFilter {
       );
     });
   }
+
+  /**
+   * Returns literal top-level remote directory roots to scan when whitelist
+   * contains only literal relative paths, or null if a full root scan is required.
+   */
+  public getRemoteScanRoots(): string[] | null {
+    if (this.whitelist.length === 0) {
+      return null;
+    }
+    if (this.whitelist.some((rule) => rule.isRegex || !rule.normalized)) {
+      return null;
+    }
+
+    const candidates = this.whitelist.map((rule) => rule.normalized!);
+    if (this.syncObsidianConfig && this.configDir) {
+      candidates.push(this.configDir);
+    }
+
+    // Deduplicate and drop child paths whose parent is already included
+    const sorted = Array.from(new Set(candidates)).sort((a, b) => a.length - b.length);
+    const roots: string[] = [];
+    for (const candidate of sorted) {
+      if (roots.some((r) => candidate === r || candidate.startsWith(r + "/"))) {
+        continue;
+      }
+      roots.push(candidate);
+    }
+    return roots;
+  }
 }

@@ -69,9 +69,11 @@ export class GoogleDriveBackend implements SyncBackend {
 
   private readonly fileIdCache = new Map<string, string>();
   private readonly dirIdCache = new Map<string, string>();
+  private readonly concurrency: number;
 
-  constructor(settings: GoogleDriveSettings) {
+  constructor(settings: GoogleDriveSettings, concurrency = 5) {
     this.settings = settings;
+    this.concurrency = Math.max(1, Math.min(16, Math.floor(concurrency) || 5));
     if (settings.folderId.trim()) {
       this.dirIdCache.set("", settings.folderId.trim());
     }
@@ -135,8 +137,10 @@ export class GoogleDriveBackend implements SyncBackend {
     const startRel = normalizePath(basePath);
     const rootId = this.rootFolderId;
 
-    this.fileIdCache.clear();
-    this.dirIdCache.clear();
+    if (!startRel) {
+      this.fileIdCache.clear();
+      this.dirIdCache.clear();
+    }
     this.dirIdCache.set("", rootId);
 
     const results: RemoteFileMeta[] = [];
@@ -150,16 +154,30 @@ export class GoogleDriveBackend implements SyncBackend {
       this.dirIdCache.set(startRel, startFolderId);
     }
 
-    await this.walkFolder(startFolderId, startRel, results);
+    const queue: Array<{ folderId: string; prefix: string }> = [
+      { folderId: startFolderId, prefix: startRel },
+    ];
+    while (queue.length > 0) {
+      const batch = queue.splice(0, this.concurrency);
+      const discovered = await Promise.all(
+        batch.map((item) => this.listSingleFolder(item.folderId, item.prefix, results))
+      );
+      for (const subfolders of discovered) {
+        for (const sub of subfolders) {
+          queue.push(sub);
+        }
+      }
+    }
     return results;
   }
 
-  private async walkFolder(
+  private async listSingleFolder(
     folderId: string,
     prefix: string,
     out: RemoteFileMeta[]
-  ): Promise<void> {
+  ): Promise<Array<{ folderId: string; prefix: string }>> {
     const token = await this.ensureAccessToken();
+    const subfolders: Array<{ folderId: string; prefix: string }> = [];
     let pageToken: string | undefined;
 
     do {
@@ -198,7 +216,7 @@ export class GoogleDriveBackend implements SyncBackend {
         if (f.mimeType === FOLDER_MIME) {
           this.dirIdCache.set(relPath, f.id);
           out.push({ path: relPath, mtime, size: 0, isDir: true, id: f.id });
-          await this.walkFolder(f.id, relPath, out);
+          subfolders.push({ folderId: f.id, prefix: relPath });
         } else {
           this.fileIdCache.set(relPath, f.id);
           const size = f.size ? parseInt(f.size, 10) || 0 : 0;
@@ -208,6 +226,8 @@ export class GoogleDriveBackend implements SyncBackend {
 
       pageToken = data.nextPageToken;
     } while (pageToken);
+
+    return subfolders;
   }
 
   private async findChildId(

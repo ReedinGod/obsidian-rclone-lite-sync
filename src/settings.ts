@@ -249,6 +249,23 @@ export class RCloneLiteSettingTab extends PluginSettingTab {
           })
       );
 
+    new Setting(containerEl)
+      .setName("并发请求数")
+      .setDesc("扫描远端目录时的最大并发数（默认 5）。若遇服务器限流或超时报错，可适当调低至 1 或 3。")
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOption("1", "1（最稳妥）")
+          .addOption("3", "3")
+          .addOption("5", "5（默认）")
+          .addOption("8", "8")
+          .addOption("10", "10")
+          .setValue(String(this.plugin.settings.maxConcurrency ?? 5))
+          .onChange(async (value) => {
+            this.plugin.settings.maxConcurrency = parseInt(value, 10) || 5;
+            await this.plugin.savePluginData();
+          })
+      );
+
     // --- 状态与快照 ---
     new Setting(containerEl).setName("同步状态").setHeading();
 

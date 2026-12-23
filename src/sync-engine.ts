@@ -9,6 +9,7 @@ import {
   joinPath,
   normalizePath,
   PluginSettings,
+  RemoteFileMeta,
   SnapshotEntry,
   SyncBackend,
   SyncPlan,
@@ -60,10 +61,11 @@ export function buildConflictPath(originalPath: string, now = new Date()): strin
 }
 
 function createBackend(settings: PluginSettings): SyncBackend {
+  const concurrency = Math.max(1, Math.min(16, settings.maxConcurrency ?? 5));
   if (settings.backendType === "gdrive") {
-    return new GoogleDriveBackend(settings.gdrive);
+    return new GoogleDriveBackend(settings.gdrive, concurrency);
   }
-  return new WebDAVBackend(settings.webdav);
+  return new WebDAVBackend(settings.webdav, concurrency);
 }
 
 export interface SyncDiagnostics {
@@ -109,8 +111,30 @@ export class SyncEngine {
     // 1. Scan local vault (respecting whitelist/blacklist/.obsidian/size before reading contents)
     const localMap = await this.scanLocalFiles(filter);
 
-    // 2. Scan remote backend
-    const remoteItems = await backend.listFiles("");
+    // 2. Scan remote backend (targeted by literal whitelist roots when possible)
+    const scanRoots = filter.getRemoteScanRoots();
+    let remoteItems: RemoteFileMeta[];
+    if (scanRoots && scanRoots.length > 0) {
+      const seenPaths = new Set<string>();
+      const merged: RemoteFileMeta[] = [];
+      const rootResults = await Promise.all(
+        scanRoots.map(async (root) => {
+          const remoteRoot = crypt ? await crypt.encryptPath(root) : root;
+          return backend.listFiles(remoteRoot);
+        })
+      );
+      for (const items of rootResults) {
+        for (const item of items) {
+          if (!seenPaths.has(item.path)) {
+            seenPaths.add(item.path);
+            merged.push(item);
+          }
+        }
+      }
+      remoteItems = merged;
+    } else {
+      remoteItems = await backend.listFiles("");
+    }
     const remotePlainMap = new Map<string, FileEntry>();
     const remoteEncryptedPathMap = new Map<string, string>();
     const diagnostics: SyncDiagnostics = {

@@ -77,10 +77,12 @@ export class WebDAVBackend implements SyncBackend {
   private readonly basePath: string;
   private readonly authHeader: string;
   private readonly serverPathnamePrefix: string;
+  private readonly concurrency: number;
 
-  constructor(settings: WebDAVSettings) {
+  constructor(settings: WebDAVSettings, concurrency = 5) {
     this.serverUrl = settings.url.trim().replace(/\/+$/, "");
     this.basePath = normalizePath(settings.basePath);
+    this.concurrency = Math.max(1, Math.min(16, Math.floor(concurrency) || 5));
     const credentials = `${settings.username}:${settings.password}`;
     this.authHeader = `Basic ${encodeBase64Utf8(credentials)}`;
 
@@ -131,11 +133,31 @@ export class WebDAVBackend implements SyncBackend {
   public async listFiles(basePath = ""): Promise<RemoteFileMeta[]> {
     const results: RemoteFileMeta[] = [];
     const startPath = normalizePath(basePath);
-    await this.walkDir(startPath, results);
+    const queue: string[] = [startPath];
+    const visited = new Set<string>([startPath]);
+
+    while (queue.length > 0) {
+      const batch = queue.splice(0, this.concurrency);
+      const discovered = await Promise.all(
+        batch.map((rel) => this.listSingleDir(rel, results))
+      );
+      for (const subdirs of discovered) {
+        for (const sub of subdirs) {
+          if (!visited.has(sub)) {
+            visited.add(sub);
+            queue.push(sub);
+          }
+        }
+      }
+    }
     return results;
   }
 
-  private async walkDir(currentRel: string, out: RemoteFileMeta[]): Promise<void> {
+  private async listSingleDir(
+    currentRel: string,
+    out: RemoteFileMeta[]
+  ): Promise<string[]> {
+    const subdirs: string[] = [];
     const url = this.buildUrl(currentRel, true);
     const propfindBody = `<?xml version="1.0" encoding="utf-8" ?>
 <d:propfind xmlns:d="DAV:">
@@ -157,7 +179,7 @@ export class WebDAVBackend implements SyncBackend {
 
     if (res.status === 404) {
       // Base path does not exist yet on remote
-      return;
+      return subdirs;
     }
     if (res.status < 200 || res.status >= 300) {
       throw new Error(`WebDAV PROPFIND failed (${res.status}) for ${url}`);
@@ -202,11 +224,12 @@ export class WebDAVBackend implements SyncBackend {
 
       if (isDir) {
         out.push({ path: relPath, mtime, size: 0, isDir: true });
-        await this.walkDir(relPath, out);
+        subdirs.push(relPath);
       } else {
         out.push({ path: relPath, mtime, size, isDir: false });
       }
     }
+    return subdirs;
   }
 
   public async downloadFile(remotePath: string): Promise<ArrayBuffer> {
