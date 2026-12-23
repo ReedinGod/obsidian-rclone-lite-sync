@@ -4,6 +4,7 @@ import {
   AutoSyncIntervalMinutes,
   FilenameEncryptionMode,
   SyncBackendType,
+  SyncMode,
 } from "./types";
 
 export class RCloneLiteSettingTab extends PluginSettingTab {
@@ -33,6 +34,23 @@ export class RCloneLiteSettingTab extends PluginSettingTab {
             this.plugin.settings.backendType = value as SyncBackendType;
             await this.plugin.savePluginData();
             this.display();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("同步模式")
+      .setDesc(
+        "双向同步：智能比对并保留冲突副本；仅上传（备份）：只把本地新增/修改上传到远端，绝不下载或删除；仅下载（覆盖本地）：只用远端文件覆盖本地，绝不上传或删除远端。"
+      )
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOption("bidirectional", "双向同步（默认）")
+          .addOption("upload-only", "仅上传（备份）")
+          .addOption("download-only", "仅下载（覆盖本地）")
+          .setValue(this.plugin.settings.syncMode ?? "bidirectional")
+          .onChange(async (value) => {
+            this.plugin.settings.syncMode = value as SyncMode;
+            await this.plugin.savePluginData();
           })
       );
 

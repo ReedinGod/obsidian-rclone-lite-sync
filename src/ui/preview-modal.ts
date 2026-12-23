@@ -1,14 +1,27 @@
 import { App, Modal } from "obsidian";
-import { SyncPlan } from "../types";
+import { SyncMode, SyncPlan } from "../types";
+
+const SYNC_MODE_LABELS: Record<SyncMode, string> = {
+  bidirectional: "双向同步",
+  "upload-only": "仅上传（备份）",
+  "download-only": "仅下载（覆盖本地）",
+};
 
 export class SyncPreviewModal extends Modal {
   private readonly plan: SyncPlan;
+  private readonly syncMode: SyncMode;
   private readonly onConfirm: () => Promise<void>;
   private confirmed = false;
 
-  constructor(app: App, plan: SyncPlan, onConfirm: () => Promise<void>) {
+  constructor(
+    app: App,
+    plan: SyncPlan,
+    syncMode: SyncMode,
+    onConfirm: () => Promise<void>
+  ) {
     super(app);
     this.plan = plan;
+    this.syncMode = syncMode;
     this.onConfirm = onConfirm;
   }
 
@@ -23,7 +36,7 @@ export class SyncPreviewModal extends Modal {
       this.plan.deletesLocal.length + this.plan.deletesRemote.length;
     const summaryEl = contentEl.createDiv({ cls: "rclone-lite-preview-summary" });
     summaryEl.setText(
-      `上传 ${this.plan.uploads.length} · 下载 ${this.plan.downloads.length} · 删除 ${totalDeletes} · 冲突 ${this.plan.conflicts.length}`
+      `模式：${SYNC_MODE_LABELS[this.syncMode]} · 上传 ${this.plan.uploads.length} · 下载 ${this.plan.downloads.length} · 删除 ${totalDeletes} · 冲突 ${this.plan.conflicts.length}`
     );
 
     const listEl = contentEl.createDiv({ cls: "rclone-lite-preview-list" });

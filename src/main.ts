@@ -218,6 +218,7 @@ export default class RCloneLiteSyncPlugin extends Plugin {
           const modal = new SyncPreviewModal(
             this.app,
             context.plan,
+            this.settings.syncMode ?? "bidirectional",
             async () => {
               modalConfirmed = true;
               const execNotice = new Notice(

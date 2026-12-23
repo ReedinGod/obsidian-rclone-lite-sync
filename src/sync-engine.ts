@@ -167,12 +167,73 @@ export class SyncEngine {
 
     const sortedPaths = Array.from(allPaths).sort((a, b) => a.localeCompare(b));
     const now = new Date();
+    const syncMode = settings.syncMode ?? "bidirectional";
 
     for (const path of sortedPaths) {
       const local = localMap.get(path);
       const remote = remotePlainMap.get(path);
       const snap = previousSnapshot[path];
 
+      // --- Mode: upload-only (backup: local -> remote, never download or delete) ---
+      if (syncMode === "upload-only") {
+        if (!local) continue;
+        if (!remote) {
+          plan.uploads.push({
+            path,
+            localMtime: local.mtime,
+            localSize: local.size,
+            reason: "new-local",
+          });
+          continue;
+        }
+        const expectedRemoteSize = crypt ? expectedEncryptedSize(local.size) : local.size;
+        const localChanged =
+          !snap ||
+          local.size !== snap.size ||
+          Math.abs(local.mtime - snap.mtime) > MTIME_TOLERANCE_MS ||
+          remote.size !== expectedRemoteSize;
+        if (localChanged) {
+          plan.uploads.push({
+            path,
+            localMtime: local.mtime,
+            localSize: local.size,
+            reason: "modified-local",
+          });
+        }
+        continue;
+      }
+
+      // --- Mode: download-only (pull: remote -> local overwrite, never upload or delete) ---
+      if (syncMode === "download-only") {
+        if (!remote) continue;
+        if (!local) {
+          plan.downloads.push({
+            path,
+            remoteMtime: remote.mtime,
+            remoteSize: remote.size,
+            reason: "new-remote",
+          });
+          continue;
+        }
+        const expectedRemoteSize = crypt ? expectedEncryptedSize(local.size) : local.size;
+        const remoteDiffers =
+          !snap ||
+          remote.size !== expectedRemoteSize ||
+          remote.mtime > snap.mtime + MTIME_TOLERANCE_MS ||
+          local.size !== snap.size ||
+          Math.abs(local.mtime - snap.mtime) > MTIME_TOLERANCE_MS;
+        if (remoteDiffers) {
+          plan.downloads.push({
+            path,
+            remoteMtime: remote.mtime,
+            remoteSize: remote.size,
+            reason: "modified-remote",
+          });
+        }
+        continue;
+      }
+
+      // --- Mode: bidirectional (3-way sync with conflict protection) ---
       if (local && remote) {
         const expectedRemoteSize = crypt ? expectedEncryptedSize(local.size) : local.size;
         const looksIdentical =

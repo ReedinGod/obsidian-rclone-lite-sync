@@ -1,6 +1,6 @@
 {
   "name": "obsidian-rclone-lite-sync",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Lightweight Obsidian sync plugin for WebDAV and Google Drive with optional RClone Crypt encryption.",
   "main": "main.js",
   "scripts": {

@@ -1,4 +1,5 @@
 export type SyncBackendType = "webdav" | "gdrive";
+export type SyncMode = "bidirectional" | "upload-only" | "download-only";
 export type FilenameEncryptionMode = "standard" | "obfuscate" | "off";
 export type AutoSyncIntervalMinutes = 0 | 15 | 30 | 60;
 
@@ -32,6 +33,7 @@ export interface FilterSettings {
 
 export interface PluginSettings {
   backendType: SyncBackendType;
+  syncMode: SyncMode;
   webdav: WebDAVSettings;
   gdrive: GoogleDriveSettings;
   crypt: CryptSettings;
@@ -135,6 +137,7 @@ export interface SyncResult {
 
 export const DEFAULT_SETTINGS: PluginSettings = {
   backendType: "webdav",
+  syncMode: "bidirectional",
   webdav: {
     url: "",
     username: "",
