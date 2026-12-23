@@ -66,6 +66,14 @@ function createBackend(settings: PluginSettings): SyncBackend {
   return new WebDAVBackend(settings.webdav);
 }
 
+export interface SyncDiagnostics {
+  localCount: number;
+  remoteTotalFiles: number;
+  remoteDecryptFailed: number;
+  remoteFilteredOut: number;
+  remoteMatched: number;
+}
+
 export interface PreparedSyncContext {
   plan: SyncPlan;
   localMap: Map<string, FileEntry>;
@@ -73,6 +81,7 @@ export interface PreparedSyncContext {
   remoteEncryptedPathMap: Map<string, string>;
   backend: SyncBackend;
   crypt: RCloneCrypt | null;
+  diagnostics: SyncDiagnostics;
 }
 
 export class SyncEngine {
@@ -103,9 +112,17 @@ export class SyncEngine {
     const remoteItems = await backend.listFiles("");
     const remotePlainMap = new Map<string, FileEntry>();
     const remoteEncryptedPathMap = new Map<string, string>();
+    const diagnostics: SyncDiagnostics = {
+      localCount: localMap.size,
+      remoteTotalFiles: 0,
+      remoteDecryptFailed: 0,
+      remoteFilteredOut: 0,
+      remoteMatched: 0,
+    };
 
     for (const item of remoteItems) {
       if (item.isDir) continue;
+      diagnostics.remoteTotalFiles++;
 
       let plainPath: string;
       if (crypt) {
@@ -113,6 +130,7 @@ export class SyncEngine {
           plainPath = await crypt.decryptPath(item.path);
         } catch {
           // Skip remote entries that do not match the current crypt key/filename mode
+          diagnostics.remoteDecryptFailed++;
           continue;
         }
       } else {
@@ -120,11 +138,13 @@ export class SyncEngine {
       }
 
       if (this.isPluginStateFile(plainPath)) {
+        diagnostics.remoteFilteredOut++;
         continue;
       }
 
       // Check whitelist/blacklist on remote path before considering size
       if (!filter.shouldSync(plainPath)) {
+        diagnostics.remoteFilteredOut++;
         continue;
       }
 
@@ -136,6 +156,7 @@ export class SyncEngine {
         settings.filter.maxFileSizeMB > 0 &&
         approxPlainSize > settings.filter.maxFileSizeMB * 1024 * 1024
       ) {
+        diagnostics.remoteFilteredOut++;
         continue;
       }
 
@@ -145,6 +166,7 @@ export class SyncEngine {
         size: item.size,
       });
       remoteEncryptedPathMap.set(plainPath, item.path);
+      diagnostics.remoteMatched++;
     }
 
     // 3. Diff local vs remote vs previous snapshot
@@ -346,6 +368,7 @@ export class SyncEngine {
       remoteEncryptedPathMap,
       backend,
       crypt,
+      diagnostics,
     };
   }
 

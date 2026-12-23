@@ -227,7 +227,12 @@ export default class RCloneLiteSyncPlugin extends Plugin {
         await this.savePluginData();
 
         if (isManual) {
-          new Notice("RClone Lite Sync: 所有文件已是最新，无需同步");
+          const d = context.diagnostics;
+          const detail =
+            d.localCount === 0 || d.remoteDecryptFailed > 0 || d.remoteTotalFiles === 0
+              ? `（远端共 ${d.remoteTotalFiles} · 匹配 ${d.remoteMatched} · 解密跳过 ${d.remoteDecryptFailed} · 过滤跳过 ${d.remoteFilteredOut} · 本地 ${d.localCount}）`
+              : "";
+          new Notice(`RClone Lite Sync: 所有文件已是最新，无需同步${detail}`, 8000);
         }
         return;
       }

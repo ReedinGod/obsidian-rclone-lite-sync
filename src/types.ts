@@ -170,6 +170,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
 
 export function normalizePath(p: string): string {
   return p
+    .normalize("NFC")
     .replace(/\\/g, "/")
     .replace(/\/+/g, "/")
     .replace(/^\/+/, "")
