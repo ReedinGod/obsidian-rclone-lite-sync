@@ -1,0 +1,61 @@
+.rclone-lite-preview-modal {
+  max-height: 75vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.rclone-lite-preview-summary {
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
+.rclone-lite-preview-list {
+  overflow-y: auto;
+  max-height: 45vh;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin-bottom: 16px;
+}
+
+.rclone-lite-preview-group h4 {
+  margin: 10px 0 6px;
+  font-size: 0.95em;
+}
+
+.rclone-lite-preview-group ul {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  font-family: var(--font-monospace);
+  font-size: 0.85em;
+  word-break: break-all;
+}
+
+.rclone-lite-badge-upload {
+  color: var(--color-blue);
+}
+
+.rclone-lite-badge-download {
+  color: var(--color-green);
+}
+
+.rclone-lite-badge-delete {
+  color: var(--color-red);
+}
+
+.rclone-lite-badge-conflict {
+  color: var(--color-orange);
+}
+
+.rclone-lite-preview-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.rclone-lite-setting-textarea textarea {
+  width: 100%;
+  min-height: 88px;
+  font-family: var(--font-monospace);
+  font-size: 0.85em;
+}

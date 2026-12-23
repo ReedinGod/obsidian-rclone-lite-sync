@@ -1,0 +1,10 @@
+{
+  "id": "rclone-lite-sync",
+  "name": "RClone Lite Sync",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Lightweight WebDAV and Google Drive sync plugin with whitelist/blacklist filtering, optional RClone Crypt E2EE, dry-run preview, and conflict protection.",
+  "author": "ReedinGod",
+  "authorUrl": "https://github.com/ReedinGod",
+  "isDesktopOnly": false
+}

@@ -1,0 +1,190 @@
+import { FilterSettings, normalizePath } from "./types";
+
+interface CompiledRule {
+  raw: string;
+  isRegex: boolean;
+  regex?: RegExp;
+  normalized?: string;
+}
+
+function parseRules(rawText: string): CompiledRule[] {
+  const lines = rawText.split(/\r?\n/);
+  const rules: CompiledRule[] = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) {
+      continue;
+    }
+
+    // Regex literal syntax: /pattern/flags
+    if (trimmed.startsWith("/") && trimmed.length > 2) {
+      const lastSlash = trimmed.lastIndexOf("/");
+      if (lastSlash > 0) {
+        const pattern = trimmed.slice(1, lastSlash);
+        const flags = trimmed.slice(lastSlash + 1);
+        try {
+          rules.push({
+            raw: trimmed,
+            isRegex: true,
+            regex: new RegExp(pattern, flags),
+          });
+          continue;
+        } catch {
+          // Fall through to treat invalid regex as literal path
+        }
+      }
+    }
+
+    // Wildcard glob like *.tmp
+    if (trimmed.includes("*") && !trimmed.includes("/")) {
+      const escaped = trimmed
+        .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+        .replace(/\*/g, ".*");
+      rules.push({
+        raw: trimmed,
+        isRegex: true,
+        regex: new RegExp(`(^|/)${escaped}$`),
+      });
+      continue;
+    }
+
+    rules.push({
+      raw: trimmed,
+      isRegex: false,
+      normalized: normalizePath(trimmed),
+    });
+  }
+
+  return rules;
+}
+
+function matchesWhitelistRule(normPath: string, rule: CompiledRule): boolean {
+  if (rule.isRegex && rule.regex) {
+    return rule.regex.test(normPath);
+  }
+  if (!rule.normalized) {
+    return false;
+  }
+  return normPath === rule.normalized || normPath.startsWith(rule.normalized + "/");
+}
+
+function matchesBlacklistRule(normPath: string, rule: CompiledRule): boolean {
+  if (rule.isRegex && rule.regex) {
+    return rule.regex.test(normPath);
+  }
+  if (!rule.normalized) {
+    return false;
+  }
+  if (normPath === rule.normalized || normPath.startsWith(rule.normalized + "/")) {
+    return true;
+  }
+  // If single segment name (e.g. _audio or .DS_Store), match anywhere in the path
+  if (!rule.normalized.includes("/")) {
+    const segments = normPath.split("/");
+    return segments.includes(rule.normalized);
+  }
+  return false;
+}
+
+export class PathFilter {
+  private readonly whitelist: CompiledRule[];
+  private readonly blacklist: CompiledRule[];
+  private readonly syncObsidianConfig: boolean;
+  private readonly maxBytes: number;
+
+  constructor(settings: FilterSettings) {
+    this.whitelist = parseRules(settings.whitelist);
+    this.blacklist = parseRules(settings.blacklist);
+    this.syncObsidianConfig = settings.syncObsidianConfig;
+    this.maxBytes =
+      settings.maxFileSizeMB > 0 ? settings.maxFileSizeMB * 1024 * 1024 : 0;
+  }
+
+  /**
+   * Returns true if the path passes filtering and may be synced.
+   * Execution order:
+   * 1. Check .obsidian independent toggle.
+   * 2. If whitelist is non-empty, path must match whitelist (unless exempted by syncObsidianConfig).
+   * 3. Exclude if path matches blacklist.
+   * 4. Exclude if size exceeds maxFileSizeMB (when size is provided).
+   */
+  public shouldSync(path: string, sizeBytes?: number): boolean {
+    const norm = normalizePath(path);
+    if (!norm) {
+      return false;
+    }
+
+    const isObsidianPath = norm === ".obsidian" || norm.startsWith(".obsidian/");
+
+    // 1. Independent .obsidian toggle
+    if (isObsidianPath && !this.syncObsidianConfig) {
+      return false;
+    }
+
+    // 2. Whitelist check (if non-empty)
+    if (this.whitelist.length > 0 && !(isObsidianPath && this.syncObsidianConfig)) {
+      const matchedWhitelist = this.whitelist.some((rule) =>
+        matchesWhitelistRule(norm, rule)
+      );
+      if (!matchedWhitelist) {
+        return false;
+      }
+    }
+
+    // 3. Blacklist check
+    const matchedBlacklist = this.blacklist.some((rule) =>
+      matchesBlacklistRule(norm, rule)
+    );
+    if (matchedBlacklist) {
+      return false;
+    }
+
+    // 4. Max file size check
+    if (this.maxBytes > 0 && typeof sizeBytes === "number" && sizeBytes > this.maxBytes) {
+      return false;
+    }
+
+    return true;
+  }
+
+  /**
+   * Helper for directory traversal: returns true if we should descend into `dirPath`.
+   */
+  public shouldEnterDirectory(dirPath: string): boolean {
+    const norm = normalizePath(dirPath);
+    if (!norm) {
+      return true;
+    }
+
+    const isObsidianDir = norm === ".obsidian" || norm.startsWith(".obsidian/");
+    if (isObsidianDir && !this.syncObsidianConfig) {
+      return false;
+    }
+
+    // Exclude blacklisted directories early
+    if (this.blacklist.some((rule) => matchesBlacklistRule(norm, rule))) {
+      return false;
+    }
+
+    if (this.whitelist.length === 0 || (isObsidianDir && this.syncObsidianConfig)) {
+      return true;
+    }
+
+    // Enter directory if it matches whitelist OR is a parent of a whitelist rule
+    return this.whitelist.some((rule) => {
+      if (rule.isRegex) {
+        // Cannot safely prune parent directories for arbitrary regexes
+        return true;
+      }
+      if (!rule.normalized) {
+        return false;
+      }
+      return (
+        norm === rule.normalized ||
+        norm.startsWith(rule.normalized + "/") ||
+        rule.normalized.startsWith(norm + "/")
+      );
+    });
+  }
+}
