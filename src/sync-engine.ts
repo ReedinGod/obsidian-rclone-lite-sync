@@ -72,6 +72,7 @@ export interface SyncDiagnostics {
   remoteDecryptFailed: number;
   remoteFilteredOut: number;
   remoteMatched: number;
+  sampleFilteredPaths: string[];
 }
 
 export interface PreparedSyncContext {
@@ -118,6 +119,7 @@ export class SyncEngine {
       remoteDecryptFailed: 0,
       remoteFilteredOut: 0,
       remoteMatched: 0,
+      sampleFilteredPaths: [],
     };
 
     for (const item of remoteItems) {
@@ -145,6 +147,9 @@ export class SyncEngine {
       // Check whitelist/blacklist on remote path before considering size
       if (!filter.shouldSync(plainPath)) {
         diagnostics.remoteFilteredOut++;
+        if (diagnostics.sampleFilteredPaths.length < 2) {
+          diagnostics.sampleFilteredPaths.push(plainPath);
+        }
         continue;
       }
 
@@ -263,7 +268,10 @@ export class SyncEngine {
           Math.abs(local.mtime - remote.mtime) <= MTIME_TOLERANCE_MS;
 
         if (!snap) {
-          if (!looksIdentical) {
+          // On first sync when both sides have the exact same size (accounting for crypt overhead),
+          // treat them as already in sync rather than creating false conflict copies solely due
+          // to mtime differences between WebDAV/Google Drive and local download timestamps.
+          if (remote.size !== expectedRemoteSize && !looksIdentical) {
             plan.conflicts.push({
               path,
               localMtime: local.mtime,
@@ -280,10 +288,17 @@ export class SyncEngine {
           local.size !== snap.size ||
           Math.abs(local.mtime - snap.mtime) > MTIME_TOLERANCE_MS;
 
-        const snapRemoteSize = crypt ? expectedEncryptedSize(snap.size) : snap.size;
+        const snapRemoteSize =
+          typeof snap.remoteSize === "number"
+            ? snap.remoteSize
+            : crypt
+              ? expectedEncryptedSize(snap.size)
+              : snap.size;
+        const baselineRemoteMtime =
+          typeof snap.remoteMtime === "number" ? snap.remoteMtime : snap.mtime;
         const remoteChanged =
           remote.size !== snapRemoteSize ||
-          remote.mtime > snap.mtime + MTIME_TOLERANCE_MS;
+          remote.mtime > baselineRemoteMtime + MTIME_TOLERANCE_MS;
 
         if (localChanged && remoteChanged) {
           plan.conflicts.push({
@@ -425,6 +440,8 @@ export class SyncEngine {
           path: up.path,
           mtime: stat?.mtime ?? up.localMtime,
           size: stat?.size ?? plain.byteLength,
+          remoteMtime: Math.max(Date.now(), up.localMtime),
+          remoteSize: payload.byteLength,
         };
         result.uploaded++;
         result.snapshotUpdated = true;
@@ -450,6 +467,8 @@ export class SyncEngine {
           path: down.path,
           mtime: stat?.mtime ?? down.remoteMtime,
           size: stat?.size ?? plain.byteLength,
+          remoteMtime: down.remoteMtime,
+          remoteSize: down.remoteSize,
         };
         result.downloaded++;
         result.snapshotUpdated = true;
@@ -489,13 +508,16 @@ export class SyncEngine {
 
     // 6. Seed snapshot for unchanged pairs that didn't have a snapshot yet
     for (const [path, local] of context.localMap.entries()) {
-      if (context.remotePlainMap.has(path) && !nextSnapshot[path]) {
+      const remote = context.remotePlainMap.get(path);
+      if (remote && !nextSnapshot[path]) {
         const isConflicted = plan.conflicts.some((c) => c.path === path);
         if (!isConflicted) {
           nextSnapshot[path] = {
             path,
             mtime: local.mtime,
             size: local.size,
+            remoteMtime: remote.mtime,
+            remoteSize: remote.size,
           };
           result.snapshotUpdated = true;
         }

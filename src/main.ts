@@ -14,6 +14,7 @@ export default class RCloneLiteSyncPlugin extends Plugin {
   public settings: PluginSettings = DEFAULT_SETTINGS;
   public snapshot: Record<string, SnapshotEntry> = {};
   public lastSyncAt: number | null = null;
+  public lastSyncDiagText: string | null = null;
 
   private snapshotTargetKey: string | null = null;
   private snapshotsByTarget: Record<string, Record<string, SnapshotEntry>> = {};
@@ -226,13 +227,16 @@ export default class RCloneLiteSyncPlugin extends Plugin {
         this.lastSyncError = null;
         await this.savePluginData();
 
+        const d = context.diagnostics;
+        const sampleSuffix =
+          d.sampleFilteredPaths.length > 0
+            ? ` · 被过滤示例：${d.sampleFilteredPaths.join(" | ")}`
+            : "";
+        this.lastSyncDiagText = `远端共 ${d.remoteTotalFiles} · 匹配 ${d.remoteMatched} · 解密跳过 ${d.remoteDecryptFailed} · 过滤跳过 ${d.remoteFilteredOut} · 本地 ${d.localCount}${sampleSuffix}`;
+        console.log("[rclone-lite-sync] sync diagnostics:", this.lastSyncDiagText);
+
         if (isManual) {
-          const d = context.diagnostics;
-          const detail =
-            d.localCount === 0 || d.remoteDecryptFailed > 0 || d.remoteTotalFiles === 0
-              ? `（远端共 ${d.remoteTotalFiles} · 匹配 ${d.remoteMatched} · 解密跳过 ${d.remoteDecryptFailed} · 过滤跳过 ${d.remoteFilteredOut} · 本地 ${d.localCount}）`
-              : "";
-          new Notice(`RClone Lite Sync: 所有文件已是最新，无需同步${detail}`, 8000);
+          new Notice(`RClone Lite Sync: 所有文件已是最新，无需同步（${this.lastSyncDiagText}）`, 10000);
         }
         return;
       }

@@ -48,6 +48,10 @@ export interface SnapshotEntry {
   path: string;
   mtime: number;
   size: number;
+  /** Last known remote modification time (ms) to avoid false diffs across WebDAV/Drive clocks */
+  remoteMtime?: number;
+  /** Last known remote byte size (encrypted size when crypt is enabled) */
+  remoteSize?: number;
 }
 
 export interface PluginData {

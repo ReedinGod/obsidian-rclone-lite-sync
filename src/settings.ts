@@ -222,7 +222,6 @@ export class RCloneLiteSettingTab extends PluginSettingTab {
       .addSlider((slider) =>
         slider
           .setLimits(3, 5, 1)
-          .setDynamicTooltip()
           .setValue(this.plugin.settings.startupDelaySeconds)
           .onChange(async (value) => {
             this.plugin.settings.startupDelaySeconds = value;
@@ -257,14 +256,17 @@ export class RCloneLiteSettingTab extends PluginSettingTab {
       ? new Date(this.plugin.lastSyncAt).toLocaleString()
       : "尚未同步";
     const snapshotCount = Object.keys(this.plugin.snapshot).length;
+    const diagLine = this.plugin.lastSyncDiagText
+      ? ` · 诊断：${this.plugin.lastSyncDiagText}`
+      : "";
 
     new Setting(containerEl)
       .setName("同步快照信息")
-      .setDesc(`上次同步：${lastSyncText} · 已记录文件快照数：${snapshotCount}`)
+      .setDesc(`上次同步：${lastSyncText} · 已记录文件快照数：${snapshotCount}${diagLine}`)
       .addButton((btn) =>
         btn
           .setButtonText("清空本地快照")
-          .setWarning()
+          .setDestructive()
           .onClick(async () => {
             await this.plugin.clearSnapshot();
             this.display();
