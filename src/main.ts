@@ -21,10 +21,29 @@ export default class RCloneLiteSyncPlugin extends Plugin {
   private syncEngine!: SyncEngine;
   private intervalTimerId: number | null = null;
   private startupTimeoutId: number | null = null;
+  private statusBarEl: HTMLElement | null = null;
+  private lastSyncStatus: "idle" | "syncing" | "success" | "error" = "idle";
+  private lastSyncError: string | null = null;
 
   public async onload(): Promise<void> {
     await this.loadPluginData();
     this.syncEngine = new SyncEngine(this.app, this.manifest.id);
+
+    // 底部状态栏显示上次同步状态与相对时间（点击可手动同步）
+    this.statusBarEl = this.addStatusBarItem();
+    this.statusBarEl.addClass("mod-clickable");
+    this.statusBarEl.addEventListener("click", () => {
+      void this.triggerSync(true);
+    });
+    if (this.lastSyncAt) {
+      this.lastSyncStatus = "success";
+    }
+    this.updateStatusBar();
+    this.registerInterval(
+      window.setInterval(() => {
+        this.updateStatusBar();
+      }, 30_000)
+    );
 
     // 左侧 Ribbon 手动同步图标
     this.addRibbonIcon("refresh-cw", "RClone Lite Sync: 同步", () => {
@@ -173,6 +192,9 @@ export default class RCloneLiteSyncPlugin extends Plugin {
     }
 
     this.isSyncing = true;
+    this.lastSyncStatus = "syncing";
+    this.lastSyncError = null;
+    this.updateStatusBar();
     const statusNotice = isManual
       ? new Notice("RClone Lite Sync: 正在比对文件…", 0)
       : null;
@@ -200,6 +222,8 @@ export default class RCloneLiteSyncPlugin extends Plugin {
           this.snapshotsByTarget[targetKey] = nextSnapshot;
         }
         this.lastSyncAt = Date.now();
+        this.lastSyncStatus = "success";
+        this.lastSyncError = null;
         await this.savePluginData();
 
         if (isManual) {
@@ -251,11 +275,17 @@ export default class RCloneLiteSyncPlugin extends Plugin {
       await this.runExecute(context);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      this.lastSyncStatus = "error";
+      this.lastSyncError = msg;
       new Notice(`RClone Lite Sync 失败: ${msg}`, 8000);
       console.error("[rclone-lite-sync]", err);
     } finally {
       statusNotice?.hide();
       this.isSyncing = false;
+      if (this.lastSyncStatus === "syncing") {
+        this.lastSyncStatus = this.lastSyncAt ? "success" : "idle";
+      }
+      this.updateStatusBar();
     }
   }
 
@@ -278,13 +308,72 @@ export default class RCloneLiteSyncPlugin extends Plugin {
     const summary = `同步完成：上传 ${result.uploaded} · 下载 ${result.downloaded} · 删除 ${totalDeletes} · 冲突 ${result.conflicts}`;
 
     if (result.errors.length > 0) {
+      this.lastSyncStatus = "error";
+      this.lastSyncError = result.errors[0];
       new Notice(
         `${summary}（${result.errors.length} 个错误，详见控制台）`,
         8000
       );
       console.error("[rclone-lite-sync] sync errors:", result.errors);
     } else {
+      this.lastSyncStatus = "success";
+      this.lastSyncError = null;
       new Notice(summary, 5000);
     }
+    this.updateStatusBar();
   }
+
+  private updateStatusBar(): void {
+    if (!this.statusBarEl) return;
+
+    if (this.lastSyncStatus === "syncing") {
+      this.statusBarEl.setText("RClone Sync: 同步中…");
+      this.statusBarEl.setAttr("aria-label", "RClone Lite Sync 正在同步中");
+      return;
+    }
+
+    if (this.lastSyncStatus === "error") {
+      const suffix = this.lastSyncAt
+        ? `（${formatRelativeTime(this.lastSyncAt)}失败）`
+        : "";
+      this.statusBarEl.setText(`RClone Sync: 同步失败${suffix}`);
+      this.statusBarEl.setAttr(
+        "aria-label",
+        this.lastSyncError
+          ? `同步失败：${this.lastSyncError}`
+          : "上次同步失败，点击重试"
+      );
+      return;
+    }
+
+    if (this.lastSyncAt) {
+      const rel = formatRelativeTime(this.lastSyncAt);
+      this.statusBarEl.setText(`RClone Sync: ${rel}同步`);
+      this.statusBarEl.setAttr(
+        "aria-label",
+        `上次同步：${new Date(this.lastSyncAt).toLocaleString()}（点击立即同步）`
+      );
+      return;
+    }
+
+    this.statusBarEl.setText("RClone Sync: 未同步");
+    this.statusBarEl.setAttr("aria-label", "尚未同步，点击立即同步");
+  }
+}
+
+function formatRelativeTime(timestampMs: number): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - timestampMs) / 1000));
+  if (diffSec < 60) {
+    return "刚刚";
+  }
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) {
+    return `${diffMin} 分钟前`;
+  }
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) {
+    return `${diffHour} 小时前`;
+  }
+  const diffDay = Math.floor(diffHour / 24);
+  return `${diffDay} 天前`;
 }
