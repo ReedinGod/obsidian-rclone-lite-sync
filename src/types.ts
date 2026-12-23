@@ -51,7 +51,21 @@ export interface SnapshotEntry {
 export interface PluginData {
   settings: PluginSettings;
   snapshot: Record<string, SnapshotEntry>;
+  snapshotTargetKey?: string;
+  snapshots?: Record<string, Record<string, SnapshotEntry>>;
   lastSyncAt: number | null;
+}
+
+export function getSnapshotTargetKey(settings: PluginSettings): string {
+  const cryptKey = settings.crypt.enabled
+    ? `crypt=1:${settings.crypt.filenameEncryption}`
+    : "crypt=0";
+  if (settings.backendType === "gdrive") {
+    return `gdrive::${settings.gdrive.folderId.trim()}::${cryptKey}`;
+  }
+  const url = settings.webdav.url.trim().replace(/\/+$/, "").toLowerCase();
+  const base = normalizePath(settings.webdav.basePath);
+  return `webdav::${url}::${base}::${cryptKey}`;
 }
 
 export interface RemoteFileMeta {

@@ -3,6 +3,7 @@ import { RCloneLiteSettingTab } from "./settings";
 import { isPlanEmpty, SyncEngine } from "./sync-engine";
 import {
   DEFAULT_SETTINGS,
+  getSnapshotTargetKey,
   PluginData,
   PluginSettings,
   SnapshotEntry,
@@ -14,6 +15,8 @@ export default class RCloneLiteSyncPlugin extends Plugin {
   public snapshot: Record<string, SnapshotEntry> = {};
   public lastSyncAt: number | null = null;
 
+  private snapshotTargetKey: string | null = null;
+  private snapshotsByTarget: Record<string, Record<string, SnapshotEntry>> = {};
   private isSyncing = false;
   private syncEngine!: SyncEngine;
   private intervalTimerId: number | null = null;
@@ -117,7 +120,20 @@ export default class RCloneLiteSyncPlugin extends Plugin {
       },
     };
 
-    this.snapshot = raw?.snapshot ? { ...raw.snapshot } : {};
+    this.snapshotsByTarget = raw?.snapshots ? { ...raw.snapshots } : {};
+    this.snapshotTargetKey =
+      typeof raw?.snapshotTargetKey === "string" ? raw.snapshotTargetKey : null;
+    const currentKey = getSnapshotTargetKey(this.settings);
+    if (this.snapshotsByTarget[currentKey]) {
+      this.snapshot = { ...this.snapshotsByTarget[currentKey] };
+    } else if (this.snapshotTargetKey === currentKey && raw?.snapshot) {
+      this.snapshot = { ...raw.snapshot };
+      this.snapshotsByTarget[currentKey] = { ...this.snapshot };
+    } else {
+      // Switching to a different backend / basePath / folderId / crypt mode
+      // must NOT reuse another target's snapshot (prevents false local deletions).
+      this.snapshot = {};
+    }
     this.lastSyncAt = typeof raw?.lastSyncAt === "number" ? raw.lastSyncAt : null;
   }
 
@@ -125,16 +141,21 @@ export default class RCloneLiteSyncPlugin extends Plugin {
     const data: PluginData = {
       settings: this.settings,
       snapshot: this.snapshot,
+      snapshotTargetKey: this.snapshotTargetKey ?? undefined,
+      snapshots: this.snapshotsByTarget,
       lastSyncAt: this.lastSyncAt,
     };
     await this.saveData(data);
   }
 
   public async clearSnapshot(): Promise<void> {
+    const currentKey = getSnapshotTargetKey(this.settings);
     this.snapshot = {};
+    delete this.snapshotsByTarget[currentKey];
+    this.snapshotTargetKey = currentKey;
     this.lastSyncAt = null;
     await this.savePluginData();
-    new Notice("已清空本地同步快照");
+    new Notice("已清空当前后端的本地同步快照");
   }
 
   /**
@@ -157,9 +178,14 @@ export default class RCloneLiteSyncPlugin extends Plugin {
       : null;
 
     try {
+      const targetKey = getSnapshotTargetKey(this.settings);
+      const activeSnapshot = this.snapshotsByTarget[targetKey] ?? {};
+      this.snapshot = activeSnapshot;
+      this.snapshotTargetKey = targetKey;
+
       const context = await this.syncEngine.buildPlan(
         this.settings,
-        this.snapshot
+        activeSnapshot
       );
 
       if (isPlanEmpty(context.plan)) {
@@ -167,10 +193,11 @@ export default class RCloneLiteSyncPlugin extends Plugin {
         // 即使没有增删改，也为首次一致的配对文件写入快照
         const { result, nextSnapshot } = await this.syncEngine.executePlan(
           context,
-          this.snapshot
+          activeSnapshot
         );
         if (result.snapshotUpdated) {
           this.snapshot = nextSnapshot;
+          this.snapshotsByTarget[targetKey] = nextSnapshot;
         }
         this.lastSyncAt = Date.now();
         await this.savePluginData();
@@ -234,11 +261,15 @@ export default class RCloneLiteSyncPlugin extends Plugin {
   private async runExecute(
     context: Parameters<SyncEngine["executePlan"]>[0]
   ): Promise<void> {
+    const targetKey = getSnapshotTargetKey(this.settings);
+    const activeSnapshot = this.snapshotsByTarget[targetKey] ?? {};
     const { result, nextSnapshot } = await this.syncEngine.executePlan(
       context,
-      this.snapshot
+      activeSnapshot
     );
     this.snapshot = nextSnapshot;
+    this.snapshotTargetKey = targetKey;
+    this.snapshotsByTarget[targetKey] = nextSnapshot;
     this.lastSyncAt = Date.now();
     await this.savePluginData();
 
