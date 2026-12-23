@@ -1,5 +1,29 @@
 # RClone Lite Sync
 
+A lightweight Obsidian community plugin for syncing selected folders to **WebDAV** (Synology NAS, Nutstore, Nextcloud, AList, etc.) or **Google Drive (API v3)**, with optional end-to-end encryption compatible with desktop `rclone crypt`.
+
+Built purely with browser APIs and pure JS/TS crypto libraries (`scrypt-js`, `tweetnacl`, `@noble/ciphers`) — zero Node.js built-in modules, compatible with both desktop and **iOS / iPadOS**.
+
+## Features (English Overview)
+
+- **Dual sync backends**: WebDAV (via Obsidian's `requestUrl`, Basic Auth, Unicode/CJK URL encoding) and Google Drive API v3 (OAuth 2.0 `Client ID`, `Client Secret`, `Refresh Token`, and target `Folder ID` with automatic Access Token refresh).
+- **Whitelist + blacklist filtering**: Relative paths, wildcards (`*.tmp`), and regex (`/pattern/flags`), plus an independent toggle for your vault config directory (uses `Vault#configDir`, automatically skipping this plugin's own `data.json`) and an optional max file size limit (MB).
+- **Optional RClone Crypt E2EE**: `scrypt` key derivation (`password` + optional `password2`), `RCLONE\x00\x00` header + 64KB chunked `XSalsa20-Poly1305` content encryption, and filename encryption modes (`standard` / `obfuscate` / `off`).
+- **Data-loss prevention & Dry-run preview**: Persists the last synced snapshot (`path`, `mtime`, `size`) in `data.json`, shows a Dry-run preview modal on manual sync, and saves conflicting remote files as `<name> (conflict-YYYYMMDD-HHmmss).<ext>` instead of silently overwriting.
+- **Triggers & concurrency lock**: Ribbon icon and command palette triggers, optional delayed startup sync (3–5s), periodic interval sync (off / 15m / 30m / 1h), and an `isSyncing` reentrancy lock.
+
+## Installation
+
+1. Run `npm install && npm run build`.
+2. Copy `manifest.json`, `main.js`, and `styles.css` to `<vault>/<configDir>/plugins/rclone-lite-sync/`.
+3. Enable **RClone Lite Sync** in Obsidian **Settings → Community plugins**.
+
+For full privacy details, see [PRIVACY.md](./PRIVACY.md).
+
+---
+
+## 中文说明
+
 轻量级 Obsidian 社区同步插件，支持将指定文件夹同步到 **WebDAV**（群晖 NAS、坚果云、Nextcloud、AList 等）或 **Google Drive**，并可选开启与桌面端 `rclone crypt` 互通的端到端加密。
 
 > 全程使用纯浏览器端 API 与纯 JS/TS 加密库（无 Node.js 专属模块），兼容桌面端与 **iOS / iPadOS**。

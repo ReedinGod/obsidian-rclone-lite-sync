@@ -215,7 +215,7 @@ function emeTransform(
   let M = xorBlocks(MP, MC);
 
   // Step 5: CCC[j] = PPP[j] XOR (2^j * M) for j = 1..m-1
-  const CCC: Uint8Array[] = new Array(m);
+  const CCC: Uint8Array[] = new Array<Uint8Array>(m);
   for (let j = 1; j < m; j++) {
     M = multBy2(M);
     CCC[j] = xorBlocks(PPP[j], M);
@@ -329,7 +329,7 @@ export class RCloneCrypt {
 
     const plainBytes = new Uint8Array(plaintext);
     const initialNonce = new Uint8Array(NONCE_SIZE);
-    globalThis.crypto.getRandomValues(initialNonce);
+    window.crypto.getRandomValues(initialNonce);
 
     const nonce = new Uint8Array(initialNonce);
     const chunks: Uint8Array[] = [FILE_MAGIC, initialNonce];

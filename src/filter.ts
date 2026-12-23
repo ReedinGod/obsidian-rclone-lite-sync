@@ -91,12 +91,14 @@ export class PathFilter {
   private readonly whitelist: CompiledRule[];
   private readonly blacklist: CompiledRule[];
   private readonly syncObsidianConfig: boolean;
+  private readonly configDir: string;
   private readonly maxBytes: number;
 
-  constructor(settings: FilterSettings) {
+  constructor(settings: FilterSettings, configDir: string) {
     this.whitelist = parseRules(settings.whitelist);
     this.blacklist = parseRules(settings.blacklist);
     this.syncObsidianConfig = settings.syncObsidianConfig;
+    this.configDir = normalizePath(configDir);
     this.maxBytes =
       settings.maxFileSizeMB > 0 ? settings.maxFileSizeMB * 1024 * 1024 : 0;
   }
@@ -104,7 +106,7 @@ export class PathFilter {
   /**
    * Returns true if the path passes filtering and may be synced.
    * Execution order:
-   * 1. Check .obsidian independent toggle.
+   * 1. Check configDir independent toggle.
    * 2. If whitelist is non-empty, path must match whitelist (unless exempted by syncObsidianConfig).
    * 3. Exclude if path matches blacklist.
    * 4. Exclude if size exceeds maxFileSizeMB (when size is provided).
@@ -115,15 +117,17 @@ export class PathFilter {
       return false;
     }
 
-    const isObsidianPath = norm === ".obsidian" || norm.startsWith(".obsidian/");
+    const isConfigPath =
+      this.configDir.length > 0 &&
+      (norm === this.configDir || norm.startsWith(this.configDir + "/"));
 
-    // 1. Independent .obsidian toggle
-    if (isObsidianPath && !this.syncObsidianConfig) {
+    // 1. Independent configDir toggle
+    if (isConfigPath && !this.syncObsidianConfig) {
       return false;
     }
 
     // 2. Whitelist check (if non-empty)
-    if (this.whitelist.length > 0 && !(isObsidianPath && this.syncObsidianConfig)) {
+    if (this.whitelist.length > 0 && !(isConfigPath && this.syncObsidianConfig)) {
       const matchedWhitelist = this.whitelist.some((rule) =>
         matchesWhitelistRule(norm, rule)
       );
@@ -157,8 +161,10 @@ export class PathFilter {
       return true;
     }
 
-    const isObsidianDir = norm === ".obsidian" || norm.startsWith(".obsidian/");
-    if (isObsidianDir && !this.syncObsidianConfig) {
+    const isConfigDir =
+      this.configDir.length > 0 &&
+      (norm === this.configDir || norm.startsWith(this.configDir + "/"));
+    if (isConfigDir && !this.syncObsidianConfig) {
       return false;
     }
 
@@ -167,7 +173,7 @@ export class PathFilter {
       return false;
     }
 
-    if (this.whitelist.length === 0 || (isObsidianDir && this.syncObsidianConfig)) {
+    if (this.whitelist.length === 0 || (isConfigDir && this.syncObsidianConfig)) {
       return true;
     }
 

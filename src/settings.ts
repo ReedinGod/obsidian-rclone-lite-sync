@@ -18,10 +18,8 @@ export class RCloneLiteSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
-    containerEl.createEl("h2", { text: "RClone Lite Sync 设置" });
-
     // --- 同步后端 ---
-    containerEl.createEl("h3", { text: "同步后端" });
+    new Setting(containerEl).setName("同步后端").setHeading();
 
     new Setting(containerEl)
       .setName("后端类型")
@@ -45,7 +43,7 @@ export class RCloneLiteSettingTab extends PluginSettingTab {
     }
 
     // --- 过滤规则 ---
-    containerEl.createEl("h3", { text: "文件过滤规则" });
+    new Setting(containerEl).setName("文件过滤规则").setHeading();
 
     const whitelistSetting = new Setting(containerEl)
       .setName("允许同步列表（白名单）")
@@ -79,10 +77,11 @@ export class RCloneLiteSettingTab extends PluginSettingTab {
       );
     blacklistSetting.settingEl.addClass("rclone-lite-setting-textarea");
 
+    const configDir = this.app.vault.configDir;
     new Setting(containerEl)
-      .setName("同步 .obsidian 配置目录")
+      .setName(`同步 ${configDir} 配置目录`)
       .setDesc(
-        "独立开关。开启后将同步 .obsidian 目录（但自动跳过本插件自身的 data.json 以免覆盖凭据与快照）。"
+        `独立开关。开启后将同步 ${configDir} 目录（但自动跳过本插件自身的 data.json 以免覆盖凭据与快照）。`
       )
       .addToggle((toggle) =>
         toggle
@@ -109,7 +108,7 @@ export class RCloneLiteSettingTab extends PluginSettingTab {
       );
 
     // --- RClone Crypt 加密 ---
-    containerEl.createEl("h3", { text: "RClone Crypt 端到端加密" });
+    new Setting(containerEl).setName("RClone Crypt 端到端加密").setHeading();
 
     new Setting(containerEl)
       .setName("启用 RClone Crypt 加密")
@@ -173,7 +172,7 @@ export class RCloneLiteSettingTab extends PluginSettingTab {
     }
 
     // --- 触发时机与预览 ---
-    containerEl.createEl("h3", { text: "同步时机与预览" });
+    new Setting(containerEl).setName("同步时机与预览").setHeading();
 
     new Setting(containerEl)
       .setName("手动同步时先预览 (Dry-run)")
@@ -234,7 +233,7 @@ export class RCloneLiteSettingTab extends PluginSettingTab {
       );
 
     // --- 状态与快照 ---
-    containerEl.createEl("h3", { text: "同步状态" });
+    new Setting(containerEl).setName("同步状态").setHeading();
 
     const lastSyncText = this.plugin.lastSyncAt
       ? new Date(this.plugin.lastSyncAt).toLocaleString()

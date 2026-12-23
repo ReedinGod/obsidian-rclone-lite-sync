@@ -57,7 +57,7 @@ function buildMultipartBody(
   merged.set(part3, part1.length + part2.length);
 
   return {
-    body: merged.buffer.slice(merged.byteOffset, merged.byteOffset + merged.byteLength) as ArrayBuffer,
+    body: merged.buffer.slice(merged.byteOffset, merged.byteOffset + merged.byteLength),
     boundary,
   };
 }

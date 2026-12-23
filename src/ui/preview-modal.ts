@@ -74,11 +74,11 @@ export class SyncPreviewModal extends Modal {
       text: "确认执行同步",
       cls: "mod-cta",
     });
-    confirmBtn.addEventListener("click", async () => {
+    confirmBtn.addEventListener("click", () => {
       if (this.confirmed) return;
       this.confirmed = true;
       this.close();
-      await this.onConfirm();
+      void this.onConfirm();
     });
   }
 

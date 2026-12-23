@@ -88,7 +88,7 @@ export class SyncEngine {
     settings: PluginSettings,
     previousSnapshot: Record<string, SnapshotEntry>
   ): Promise<PreparedSyncContext> {
-    const filter = new PathFilter(settings.filter);
+    const filter = new PathFilter(settings.filter, this.app.vault.configDir);
     const backend = createBackend(settings);
     const crypt = settings.crypt.enabled ? new RCloneCrypt(settings.crypt) : null;
 
