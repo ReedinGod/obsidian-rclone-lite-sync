@@ -312,17 +312,17 @@ export class SyncEngine {
           local.size !== snap.size ||
           Math.abs(local.mtime - snap.mtime) > MTIME_TOLERANCE_MS;
 
+        const hasRemoteBaseline = typeof snap.remoteMtime === "number";
         const snapRemoteSize =
           typeof snap.remoteSize === "number"
             ? snap.remoteSize
             : crypt
               ? expectedEncryptedSize(snap.size)
               : snap.size;
-        const baselineRemoteMtime =
-          typeof snap.remoteMtime === "number" ? snap.remoteMtime : snap.mtime;
-        const remoteChanged =
-          remote.size !== snapRemoteSize ||
-          remote.mtime > baselineRemoteMtime + MTIME_TOLERANCE_MS;
+        const remoteChanged = hasRemoteBaseline
+          ? remote.size !== snapRemoteSize ||
+            remote.mtime > snap.remoteMtime! + MTIME_TOLERANCE_MS
+          : remote.size !== snapRemoteSize;
 
         if (localChanged && remoteChanged) {
           plan.conflicts.push({
@@ -530,21 +530,33 @@ export class SyncEngine {
       }
     }
 
-    // 6. Seed snapshot for unchanged pairs that didn't have a snapshot yet
+    // 6. Seed or backfill snapshot for unchanged pairs (and upgrade legacy snapshots with remoteMtime/remoteSize)
     for (const [path, local] of context.localMap.entries()) {
       const remote = context.remotePlainMap.get(path);
-      if (remote && !nextSnapshot[path]) {
-        const isConflicted = plan.conflicts.some((c) => c.path === path);
-        if (!isConflicted) {
-          nextSnapshot[path] = {
-            path,
-            mtime: local.mtime,
-            size: local.size,
-            remoteMtime: remote.mtime,
-            remoteSize: remote.size,
-          };
-          result.snapshotUpdated = true;
-        }
+      if (!remote) continue;
+      const existing = nextSnapshot[path];
+      const isConflicted = plan.conflicts.some((c) => c.path === path);
+      if (isConflicted) continue;
+
+      if (!existing) {
+        nextSnapshot[path] = {
+          path,
+          mtime: local.mtime,
+          size: local.size,
+          remoteMtime: remote.mtime,
+          remoteSize: remote.size,
+        };
+        result.snapshotUpdated = true;
+      } else if (
+        typeof existing.remoteMtime !== "number" ||
+        typeof existing.remoteSize !== "number"
+      ) {
+        nextSnapshot[path] = {
+          ...existing,
+          remoteMtime: remote.mtime,
+          remoteSize: remote.size,
+        };
+        result.snapshotUpdated = true;
       }
     }
 
