@@ -47,6 +47,30 @@
   color: var(--color-orange);
 }
 
+.rclone-lite-conflict-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.rclone-lite-conflict-row:last-child {
+  border-bottom: none;
+}
+
+.rclone-lite-conflict-path {
+  font-family: var(--font-monospace);
+  font-size: 0.85em;
+  word-break: break-all;
+  flex: 1;
+}
+
+.rclone-lite-conflict-select {
+  flex-shrink: 0;
+}
+
 .rclone-lite-preview-actions {
   display: flex;
   justify-content: flex-end;

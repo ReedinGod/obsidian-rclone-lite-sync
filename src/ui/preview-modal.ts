@@ -1,5 +1,5 @@
 import { App, Modal } from "obsidian";
-import { SyncMode, SyncPlan } from "../types";
+import { ConflictResolution, SyncMode, SyncPlan } from "../types";
 
 const SYNC_MODE_LABELS: Record<SyncMode, string> = {
   bidirectional: "双向同步",
@@ -10,19 +10,27 @@ const SYNC_MODE_LABELS: Record<SyncMode, string> = {
 export class SyncPreviewModal extends Modal {
   private readonly plan: SyncPlan;
   private readonly syncMode: SyncMode;
-  private readonly onConfirm: () => Promise<void>;
+  private readonly onConfirm: (
+    conflictResolutions: Record<string, ConflictResolution>
+  ) => Promise<void>;
+  private readonly conflictResolutions: Record<string, ConflictResolution> = {};
   private confirmed = false;
 
   constructor(
     app: App,
     plan: SyncPlan,
     syncMode: SyncMode,
-    onConfirm: () => Promise<void>
+    onConfirm: (
+      conflictResolutions: Record<string, ConflictResolution>
+    ) => Promise<void>
   ) {
     super(app);
     this.plan = plan;
     this.syncMode = syncMode;
     this.onConfirm = onConfirm;
+    for (const conflict of plan.conflicts) {
+      this.conflictResolutions[conflict.path] = "keep-local";
+    }
   }
 
   public onOpen(): void {
@@ -69,12 +77,29 @@ export class SyncPreviewModal extends Modal {
       ]
     );
 
-    this.renderGroup(
-      listEl,
-      `冲突 - 将保留本地并另存远端副本 (${this.plan.conflicts.length})`,
-      "rclone-lite-badge-conflict",
-      this.plan.conflicts.map((c) => `${c.path} → ${c.conflictPath}`)
-    );
+    if (this.plan.conflicts.length > 0) {
+      const groupEl = listEl.createDiv({ cls: "rclone-lite-preview-group" });
+      const heading = groupEl.createEl("h4", {
+        text: `冲突 - 请逐个选择处理方式（直接覆盖，不留备份）(${this.plan.conflicts.length})`,
+      });
+      heading.addClass("rclone-lite-badge-conflict");
+
+      for (const conflict of this.plan.conflicts) {
+        const row = groupEl.createDiv({ cls: "rclone-lite-conflict-row" });
+        row.createSpan({ text: conflict.path, cls: "rclone-lite-conflict-path" });
+
+        const select = row.createEl("select", {
+          cls: "dropdown rclone-lite-conflict-select",
+        });
+        select.createEl("option", { value: "keep-local", text: "保留本地" });
+        select.createEl("option", { value: "use-remote", text: "使用远端" });
+        select.value = this.conflictResolutions[conflict.path];
+        select.addEventListener("change", () => {
+          this.conflictResolutions[conflict.path] =
+            select.value as ConflictResolution;
+        });
+      }
+    }
 
     const actionsEl = contentEl.createDiv({ cls: "rclone-lite-preview-actions" });
 
@@ -91,7 +116,7 @@ export class SyncPreviewModal extends Modal {
       if (this.confirmed) return;
       this.confirmed = true;
       this.close();
-      void this.onConfirm();
+      void this.onConfirm(this.conflictResolutions);
     });
   }
 

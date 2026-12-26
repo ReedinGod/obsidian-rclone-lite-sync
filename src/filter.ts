@@ -36,7 +36,7 @@ function parseRules(rawText: string): CompiledRule[] {
       }
     }
 
-    // Wildcard glob like *.tmp
+    // Wildcard glob (e.g. *.tmp or *01_青少年备课讲义) matches any segment or subtree
     if (trimmed.includes("*") && !trimmed.includes("/")) {
       const escaped = trimmed
         .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
@@ -44,7 +44,7 @@ function parseRules(rawText: string): CompiledRule[] {
       rules.push({
         raw: trimmed,
         isRegex: true,
-        regex: new RegExp(`(^|/)${escaped}$`),
+        regex: new RegExp(`(^|/)${escaped}(/|$)`),
       });
       continue;
     }

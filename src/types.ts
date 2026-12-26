@@ -1,5 +1,6 @@
 export type SyncBackendType = "webdav" | "gdrive";
 export type SyncMode = "bidirectional" | "upload-only" | "download-only";
+export type ConflictResolution = "keep-local" | "use-remote" | "backup-remote";
 export type FilenameEncryptionMode = "standard" | "obfuscate" | "off";
 export type AutoSyncIntervalMinutes = 0 | 15 | 30 | 60;
 

@@ -4,6 +4,7 @@ import { WebDAVBackend } from "./backends/webdav";
 import { RCloneCrypt } from "./crypto/rclone-crypt";
 import { PathFilter } from "./filter";
 import {
+  ConflictResolution,
   getBaseName,
   getParentDir,
   joinPath,
@@ -413,7 +414,8 @@ export class SyncEngine {
 
   public async executePlan(
     context: PreparedSyncContext,
-    previousSnapshot: Record<string, SnapshotEntry>
+    previousSnapshot: Record<string, SnapshotEntry>,
+    conflictResolutions?: Record<string, ConflictResolution>
   ): Promise<{ result: SyncResult; nextSnapshot: Record<string, SnapshotEntry> }> {
     const { plan, backend, crypt, remoteEncryptedPathMap } = context;
     const nextSnapshot: Record<string, SnapshotEntry> = { ...previousSnapshot };
@@ -429,21 +431,68 @@ export class SyncEngine {
 
     const adapter = this.app.vault.adapter;
 
-    // 1. Handle conflicts first (download remote copy as conflict file, keep local untouched)
+    // 1. Handle conflicts based on user selection (or auto-sync fallback: backup-remote + advance snapshot)
     for (const conflict of plan.conflicts) {
+      const resolution: ConflictResolution =
+        conflictResolutions?.[conflict.path] ?? "backup-remote";
       try {
         const remotePath =
           remoteEncryptedPathMap.get(conflict.path) ??
           (crypt ? await crypt.encryptPath(conflict.path) : conflict.path);
-        const raw = await backend.downloadFile(remotePath);
-        const plain = crypt ? await crypt.decryptData(raw) : raw;
 
-        await this.ensureLocalParentDir(conflict.conflictPath);
-        await adapter.writeBinary(conflict.conflictPath, plain);
-        result.conflicts++;
+        if (resolution === "keep-local") {
+          const plain = await adapter.readBinary(conflict.path);
+          const payload = crypt ? await crypt.encryptData(plain) : plain;
+          await backend.uploadFile(remotePath, payload, conflict.localMtime);
+
+          const stat = await adapter.stat(conflict.path);
+          nextSnapshot[conflict.path] = {
+            path: conflict.path,
+            mtime: stat?.mtime ?? conflict.localMtime,
+            size: stat?.size ?? plain.byteLength,
+            remoteMtime: Math.max(Date.now(), conflict.localMtime),
+            remoteSize: payload.byteLength,
+          };
+          result.uploaded++;
+          result.snapshotUpdated = true;
+        } else if (resolution === "use-remote") {
+          const raw = await backend.downloadFile(remotePath);
+          const plain = crypt ? await crypt.decryptData(raw) : raw;
+          await this.ensureLocalParentDir(conflict.path);
+          await adapter.writeBinary(conflict.path, plain);
+
+          const stat = await adapter.stat(conflict.path);
+          nextSnapshot[conflict.path] = {
+            path: conflict.path,
+            mtime: stat?.mtime ?? conflict.remoteMtime,
+            size: stat?.size ?? plain.byteLength,
+            remoteMtime: conflict.remoteMtime,
+            remoteSize: conflict.remoteSize,
+          };
+          result.downloaded++;
+          result.snapshotUpdated = true;
+        } else {
+          // Auto-sync fallback: save remote copy as (conflict-...) AND advance snapshot
+          // so subsequent syncs do NOT repeatedly spawn conflict-2 copies.
+          const raw = await backend.downloadFile(remotePath);
+          const plain = crypt ? await crypt.decryptData(raw) : raw;
+          await this.ensureLocalParentDir(conflict.conflictPath);
+          await adapter.writeBinary(conflict.conflictPath, plain);
+
+          const stat = await adapter.stat(conflict.path);
+          nextSnapshot[conflict.path] = {
+            path: conflict.path,
+            mtime: stat?.mtime ?? conflict.localMtime,
+            size: stat?.size ?? conflict.localSize,
+            remoteMtime: conflict.remoteMtime,
+            remoteSize: conflict.remoteSize,
+          };
+          result.conflicts++;
+          result.snapshotUpdated = true;
+        }
       } catch (err) {
         result.errors.push(
-          `Conflict backup failed (${conflict.path}): ${formatError(err)}`
+          `Conflict handling failed (${conflict.path}): ${formatError(err)}`
         );
       }
     }

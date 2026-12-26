@@ -66,7 +66,7 @@ export class RCloneLiteSettingTab extends PluginSettingTab {
     const whitelistSetting = new Setting(containerEl)
       .setName("允许同步列表（白名单）")
       .setDesc(
-        "每行一条相对路径或正则（/pattern/flags）。若非空，则仅同步命中的路径。示例：【工作】计划和会议、Temp"
+        "每行一条相对路径、通配符（含 * 可匹配任意层级子目录，如 *01_青少年备课讲义）或正则（/pattern/flags）。若非空，则仅同步命中的路径。"
       )
       .addTextArea((text) =>
         text

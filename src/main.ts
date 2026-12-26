@@ -2,6 +2,7 @@ import { Notice, Plugin } from "obsidian";
 import { RCloneLiteSettingTab } from "./settings";
 import { isPlanEmpty, SyncEngine } from "./sync-engine";
 import {
+  ConflictResolution,
   DEFAULT_SETTINGS,
   getSnapshotTargetKey,
   PluginData,
@@ -251,14 +252,14 @@ export default class RCloneLiteSyncPlugin extends Plugin {
             this.app,
             context.plan,
             this.settings.syncMode ?? "bidirectional",
-            async () => {
+            async (conflictResolutions) => {
               modalConfirmed = true;
               const execNotice = new Notice(
                 "RClone Lite Sync: 正在执行同步…",
                 0
               );
               try {
-                await this.runExecute(context);
+                await this.runExecute(context, conflictResolutions);
               } finally {
                 execNotice.hide();
                 resolve();
@@ -298,13 +299,15 @@ export default class RCloneLiteSyncPlugin extends Plugin {
   }
 
   private async runExecute(
-    context: Parameters<SyncEngine["executePlan"]>[0]
+    context: Parameters<SyncEngine["executePlan"]>[0],
+    conflictResolutions?: Record<string, ConflictResolution>
   ): Promise<void> {
     const targetKey = getSnapshotTargetKey(this.settings);
     const activeSnapshot = this.snapshotsByTarget[targetKey] ?? {};
     const { result, nextSnapshot } = await this.syncEngine.executePlan(
       context,
-      activeSnapshot
+      activeSnapshot,
+      conflictResolutions
     );
     this.snapshot = nextSnapshot;
     this.snapshotTargetKey = targetKey;
