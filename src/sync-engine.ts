@@ -61,6 +61,24 @@ export function buildConflictPath(originalPath: string, now = new Date()): strin
   return parent ? `${parent}/${conflictName}` : conflictName;
 }
 
+function isRemoteChanged(
+  remote: FileEntry,
+  snap: SnapshotEntry,
+  crypt: RCloneCrypt | null
+): boolean {
+  const hasRemoteBaseline = typeof snap.remoteMtime === "number";
+  const snapRemoteSize =
+    typeof snap.remoteSize === "number"
+      ? snap.remoteSize
+      : crypt
+        ? expectedEncryptedSize(snap.size)
+        : snap.size;
+  return hasRemoteBaseline
+    ? remote.size !== snapRemoteSize ||
+        remote.mtime > snap.remoteMtime! + MTIME_TOLERANCE_MS
+    : remote.size !== snapRemoteSize;
+}
+
 function createBackend(settings: PluginSettings): SyncBackend {
   const concurrency = Math.max(1, Math.min(16, settings.maxConcurrency ?? 5));
   if (settings.backendType === "gdrive") {
@@ -313,17 +331,7 @@ export class SyncEngine {
           local.size !== snap.size ||
           Math.abs(local.mtime - snap.mtime) > MTIME_TOLERANCE_MS;
 
-        const hasRemoteBaseline = typeof snap.remoteMtime === "number";
-        const snapRemoteSize =
-          typeof snap.remoteSize === "number"
-            ? snap.remoteSize
-            : crypt
-              ? expectedEncryptedSize(snap.size)
-              : snap.size;
-        const remoteChanged = hasRemoteBaseline
-          ? remote.size !== snapRemoteSize ||
-            remote.mtime > snap.remoteMtime! + MTIME_TOLERANCE_MS
-          : remote.size !== snapRemoteSize;
+        const remoteChanged = isRemoteChanged(remote, snap, crypt);
 
         if (localChanged && remoteChanged) {
           plan.conflicts.push({
@@ -382,10 +390,7 @@ export class SyncEngine {
             reason: "new-remote",
           });
         } else {
-          const snapRemoteSize = crypt ? expectedEncryptedSize(snap.size) : snap.size;
-          const remoteModified =
-            remote.size !== snapRemoteSize ||
-            remote.mtime > snap.mtime + MTIME_TOLERANCE_MS;
+          const remoteModified = isRemoteChanged(remote, snap, crypt);
           if (remoteModified) {
             // Keep modified remote file instead of deleting remote edits
             plan.downloads.push({
