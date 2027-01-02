@@ -111,6 +111,20 @@ export class RCloneLiteSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("同步库根目录 .md 文件")
+      .setDesc(
+        "独立开关。启用白名单时，也同步库根目录下的 .md 文件（如 首页看板.md），仍受黑名单和大小限制过滤。远端仅额外执行 1 次非递归扫描。"
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(Boolean(this.plugin.settings.filter.syncRootMarkdown))
+          .onChange(async (value) => {
+            this.plugin.settings.filter.syncRootMarkdown = value;
+            await this.plugin.savePluginData();
+          })
+      );
+
+    new Setting(containerEl)
       .setName("最大文件大小限制 (MB)")
       .setDesc("跳过超过此大小的单个文件。填写 0 表示不限制。")
       .addText((text) =>

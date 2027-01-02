@@ -91,6 +91,7 @@ export class PathFilter {
   private readonly whitelist: CompiledRule[];
   private readonly blacklist: CompiledRule[];
   private readonly syncObsidianConfig: boolean;
+  private readonly syncRootMarkdown: boolean;
   private readonly configDir: string;
   private readonly maxBytes: number;
 
@@ -98,6 +99,7 @@ export class PathFilter {
     this.whitelist = parseRules(settings.whitelist);
     this.blacklist = parseRules(settings.blacklist);
     this.syncObsidianConfig = settings.syncObsidianConfig;
+    this.syncRootMarkdown = Boolean(settings.syncRootMarkdown);
     this.configDir = normalizePath(configDir);
     this.maxBytes =
       settings.maxFileSizeMB > 0 ? settings.maxFileSizeMB * 1024 * 1024 : 0;
@@ -127,7 +129,15 @@ export class PathFilter {
     }
 
     // 2. Whitelist check (if non-empty)
-    if (this.whitelist.length > 0 && !(isConfigPath && this.syncObsidianConfig)) {
+    const isRootMarkdown =
+      this.syncRootMarkdown &&
+      !norm.includes("/") &&
+      norm.toLowerCase().endsWith(".md");
+    if (
+      this.whitelist.length > 0 &&
+      !(isConfigPath && this.syncObsidianConfig) &&
+      !isRootMarkdown
+    ) {
       const matchedWhitelist = this.whitelist.some((rule) =>
         matchesWhitelistRule(norm, rule)
       );

@@ -133,7 +133,7 @@ export class GoogleDriveBackend implements SyncBackend {
     return this.accessToken;
   }
 
-  public async listFiles(basePath = ""): Promise<RemoteFileMeta[]> {
+  public async listFiles(basePath = "", recursive = true): Promise<RemoteFileMeta[]> {
     const startRel = normalizePath(basePath);
     const rootId = this.rootFolderId;
 
@@ -162,6 +162,9 @@ export class GoogleDriveBackend implements SyncBackend {
       const discovered = await Promise.all(
         batch.map((item) => this.listSingleFolder(item.folderId, item.prefix, results))
       );
+      if (!recursive) {
+        break;
+      }
       for (const subfolders of discovered) {
         for (const sub of subfolders) {
           queue.push(sub);

@@ -136,12 +136,14 @@ export class SyncEngine {
     if (scanRoots && scanRoots.length > 0) {
       const seenPaths = new Set<string>();
       const merged: RemoteFileMeta[] = [];
-      const rootResults = await Promise.all(
-        scanRoots.map(async (root) => {
-          const remoteRoot = crypt ? await crypt.encryptPath(root) : root;
-          return backend.listFiles(remoteRoot);
-        })
-      );
+      const scanTasks: Array<Promise<RemoteFileMeta[]>> = scanRoots.map(async (root) => {
+        const remoteRoot = crypt ? await crypt.encryptPath(root) : root;
+        return backend.listFiles(remoteRoot);
+      });
+      if (settings.filter.syncRootMarkdown) {
+        scanTasks.push(backend.listFiles("", false));
+      }
+      const rootResults = await Promise.all(scanTasks);
       for (const items of rootResults) {
         for (const item of items) {
           if (!seenPaths.has(item.path)) {

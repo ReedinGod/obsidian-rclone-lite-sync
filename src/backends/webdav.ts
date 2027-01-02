@@ -130,7 +130,7 @@ export class WebDAVBackend implements SyncBackend {
     });
   }
 
-  public async listFiles(basePath = ""): Promise<RemoteFileMeta[]> {
+  public async listFiles(basePath = "", recursive = true): Promise<RemoteFileMeta[]> {
     const results: RemoteFileMeta[] = [];
     const startPath = normalizePath(basePath);
     const queue: string[] = [startPath];
@@ -141,6 +141,9 @@ export class WebDAVBackend implements SyncBackend {
       const discovered = await Promise.all(
         batch.map((rel) => this.listSingleDir(rel, results))
       );
+      if (!recursive) {
+        break;
+      }
       for (const subdirs of discovered) {
         for (const sub of subdirs) {
           if (!visited.has(sub)) {

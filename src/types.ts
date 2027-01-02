@@ -29,6 +29,7 @@ export interface FilterSettings {
   whitelist: string;
   blacklist: string;
   syncObsidianConfig: boolean;
+  syncRootMarkdown?: boolean;
   maxFileSizeMB: number;
 }
 
@@ -89,7 +90,7 @@ export interface RemoteFileMeta {
 }
 
 export interface SyncBackend {
-  listFiles(basePath?: string): Promise<RemoteFileMeta[]>;
+  listFiles(basePath?: string, recursive?: boolean): Promise<RemoteFileMeta[]>;
   downloadFile(remotePath: string): Promise<ArrayBuffer>;
   uploadFile(remotePath: string, data: ArrayBuffer, mtime?: number): Promise<void>;
   deleteFile(remotePath: string): Promise<void>;
@@ -166,6 +167,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
     whitelist: "【工作】计划和会议\nTemp",
     blacklist: "_audio\n.DS_Store\nThumbs.db\n*.tmp",
     syncObsidianConfig: false,
+    syncRootMarkdown: false,
     maxFileSizeMB: 20,
   },
   autoSyncOnStartup: false,
